@@ -125,6 +125,35 @@ def remove_lc_by_name(data, target):
     return data
 
 
+def patch_info_plist(data):
+    """开启文件共享，让「文件」App 能看到 app 的 Documents。
+    UIFileSharingEnabled            → iTunes/Finder 与「文件」可见
+    LSSupportsOpeningDocumentsInPlace → 「文件」App 里可直接打开该目录
+    """
+    import plistlib
+    try:
+        pl = plistlib.loads(data)
+    except Exception as e:
+        print(f"    Info.plist 解析失败，保持原样: {e}")
+        return data, False
+
+    changed = False
+    if pl.get("UIFileSharingEnabled") is not True:
+        pl["UIFileSharingEnabled"] = True
+        changed = True
+    if pl.get("LSSupportsOpeningDocumentsInPlace") is not True:
+        pl["LSSupportsOpeningDocumentsInPlace"] = True
+        changed = True
+
+    if not changed:
+        print("    文件共享已开启，跳过")
+        return data, False
+
+    out = plistlib.dumps(pl, fmt=plistlib.FMT_BINARY)
+    print("    已写入 UIFileSharingEnabled=YES / LSSupportsOpeningDocumentsInPlace=YES")
+    return out, True
+
+
 def patch_binary(data, dylib_path, remove_cimgui):
     data, ncmds, _ = strip_code_signature(data, parse_header(data)[3])
 
@@ -176,6 +205,19 @@ def main():
         is_main = low.endswith("/smoba") and "/frameworks/" not in low
         # Unity 的二进制
         is_unity = low.endswith("/unityframework.framework/unityframework")
+
+        # 主 app 的 Info.plist：开文件共享
+        is_plist = low.endswith("/info.plist") and low.count("/") == 2
+
+        if is_plist:
+            data = zin.read(item)
+            print(f"[{i}/{total}] 改 Info.plist  ({len(data):,} 字节)")
+            data, did = patch_info_plist(data)
+            zi = zipfile.ZipInfo(name, date_time=item.date_time)
+            zi.compress_type = zipfile.ZIP_DEFLATED
+            zi.external_attr = item.external_attr
+            zout.writestr(zi, data)
+            continue
 
         if is_main or is_unity:
             data = zin.read(item)
@@ -229,6 +271,8 @@ def main():
     print("  「添加第三方库」「移除已有库」「注入路径」「注入目录」全部不勾。")
     if remove_cimgui:
         print("  因为 cimgui 的依赖已经在脚本里摘掉了，GG 的卡密界面不会出现。")
+    print()
+    print("  包内 Info.plist 已开启文件共享，「文件」App 里能看到 app 的 Documents。")
 
 
 if __name__ == "__main__":
