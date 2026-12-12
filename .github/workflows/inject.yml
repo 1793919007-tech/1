@@ -85,10 +85,21 @@ jobs:
           print("条目总数:", len(z.namelist()))
           PY
 
-      - name: 分卷压缩
+      - name: 上传到 gofile（直链）
         run: |
           set -e
-          # 1900MB 一卷，z01/z02/... + .zip，iOS 的解压 App 能自动合并
+          SRV=$(curl -s https://api.gofile.io/servers | python3 -c "import json,sys;print(json.load(sys.stdin)['data']['servers'][0]['name'])")
+          echo "上传服务器: $SRV"
+          # 大文件走 curl 的 --max-time 放宽，gofile 单文件上限 10GB
+          RESP=$(curl -s --max-time 3300 -F "file=@output.ipa" "https://$SRV.gofile.io/contents/uploadfile")
+          echo "$RESP" > gofile.json
+          PAGE=$(echo "$RESP" | python3 -c "import json,sys;d=json.load(sys.stdin);print((d.get('data') or {}).get('downloadPage',''))")
+          echo "下载页: $PAGE"
+          echo "GOFILE_PAGE=$PAGE" >> $GITHUB_ENV
+
+      - name: 分卷压缩（备份）
+        run: |
+          set -e
           zip -q -s 1900m -r output-ipa.zip output.ipa
           ls -lh output-ipa.z*
 
@@ -105,6 +116,10 @@ jobs:
         run: |
           echo "### 完成" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "在页面底部 Artifacts 里下载 \`injected-ipa\`，解压得到 output.ipa。" >> $GITHUB_STEP_SUMMARY
+          if [ -n "$GOFILE_PAGE" ]; then
+            echo "**直链下载页（推荐）**：[$GOFILE_PAGE]($GOFILE_PAGE)" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo "备份：页面底部 Artifacts 里的 \`injected-ipa\`（分卷 zip）" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "然后把 output.ipa 传万能签，**只勾签名**，注入相关选项全部不勾。" >> $GITHUB_STEP_SUMMARY
+          echo "下载得到的 output.ipa 直接传万能签，**只勾签名**，注入相关选项全部不勾。" >> $GITHUB_STEP_SUMMARY
