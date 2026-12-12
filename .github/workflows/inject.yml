@@ -1,0 +1,110 @@
+name: 王者包注入
+
+on:
+  workflow_dispatch:
+    inputs:
+      ipa_url:
+        description: 'GG 视距 ipa 的直链（带 http/https）'
+        required: true
+        type: string
+      dylib_name:
+        description: '仓库里的 dylib 文件名'
+        required: false
+        default: 'SyceeFull.dylib'
+        type: string
+      keep_gg:
+        description: '保留 GG 的 cimgui（勾了就保留，默认摘掉）'
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  inject:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: 取仓库文件
+        uses: actions/checkout@v4
+
+      - name: 确认 dylib 存在
+        run: |
+          ls -lh "${{ inputs.dylib_name }}"
+          python3 - <<'PY'
+          import struct, sys, os
+          n = "${{ inputs.dylib_name }}"
+          d = open(n, "rb").read(32)
+          magic = struct.unpack_from("<I", d, 0)[0]
+          if magic != 0xFEEDFACF:
+              sys.exit(f"不是 arm64 Mach-O: {magic:#x}")
+          print(f"dylib 校验通过, 大小 {os.path.getsize(n):,}")
+          PY
+
+      - name: 下载原包
+        run: |
+          set -e
+          echo "URL: ${{ inputs.ipa_url }}"
+          curl -L --retry 3 --retry-delay 5 -o input.ipa "${{ inputs.ipa_url }}"
+          ls -lh input.ipa
+          python3 - <<'PY'
+          import zipfile
+          z = zipfile.ZipFile("input.ipa")
+          bad = z.testzip()
+          print("条目数:", len(z.namelist()), "坏条目:", bad)
+          names = z.namelist()
+          main = [n for n in names if n.lower().endswith("/smoba") and "/frameworks/" not in n.lower()]
+          unity = [n for n in names if n.lower().endswith("/unityframework.framework/unityframework")]
+          print("主二进制:", main)
+          print("Unity:", unity)
+          assert main, "包里找不到 smoba 主二进制"
+          PY
+
+      - name: 注入
+        run: |
+          set -e
+          if [ "${{ inputs.keep_gg }}" = "true" ]; then
+            EXTRA="--keep-gg"
+          else
+            EXTRA=""
+          fi
+          python3 fix_ipa.py input.ipa output.ipa "${{ inputs.dylib_name }}" $EXTRA
+
+      - name: 校验产物
+        run: |
+          python3 - <<'PY'
+          import zipfile, struct
+          z = zipfile.ZipFile("output.ipa")
+          assert z.testzip() is None, "输出 zip 损坏"
+          n = 0
+          for name in z.namelist():
+              low = name.lower()
+              if low.endswith("/smoba") and "/frameworks/" not in low:
+                  n += 1
+              if low.endswith("/unityframework.framework/unityframework"):
+                  n += 1
+          print(f"已改二进制 {n} 个")
+          print("条目总数:", len(z.namelist()))
+          PY
+
+      - name: 分卷压缩
+        run: |
+          set -e
+          # 1900MB 一卷，z01/z02/... + .zip，iOS 的解压 App 能自动合并
+          zip -q -s 1900m -r output-ipa.zip output.ipa
+          ls -lh output-ipa.z*
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: injected-ipa
+          path: |
+            output-ipa.z*
+          retention-days: 3
+          compression-level: 0
+
+      - name: 汇总
+        run: |
+          echo "### 完成" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "在页面底部 Artifacts 里下载 \`injected-ipa\`，解压得到 output.ipa。" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "然后把 output.ipa 传万能签，**只勾签名**，注入相关选项全部不勾。" >> $GITHUB_STEP_SUMMARY
