@@ -74,8 +74,8 @@ def strip_code_signature(data, ncmds):
     if not sig:
         return data, ncmds, 0
     idx, off, cmd, size = sig[0]
-    pre  = data[:off]
-    post = data[off + size:]
+    pre  = bytearray(data[:off])
+    post = bytearray(data[off + size:])
     new  = pre + post
     # 重算 ncmds / sizeofcmds
     cputype, cpusub, filetype, ncmds2, sizeofcmds, flags = parse_header(new)
