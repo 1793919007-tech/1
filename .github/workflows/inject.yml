@@ -18,6 +18,9 @@ on:
         default: false
         type: boolean
 
+permissions:
+  contents: write
+
 jobs:
   inject:
     runs-on: ubuntu-latest
@@ -103,6 +106,18 @@ jobs:
           zip -q -s 1900m -r output-ipa.zip output.ipa
           ls -lh output-ipa.z*
 
+      - name: 发布 Release（公开直链）
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          TAG="build-${{ github.run_number }}"
+          gh release create "$TAG" \
+            --title "注入版 ipa $TAG" \
+            --notes "直接下载分卷 z01/z02，用解压 App 打开 .zip 自动合并" \
+            output-ipa.z*
+          echo "RELEASE_TAG=$TAG" >> $GITHUB_ENV
+
       - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
@@ -116,8 +131,19 @@ jobs:
         run: |
           echo "### 完成" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
+          REPO="${{ github.repository }}"
+          if [ -n "$RELEASE_TAG" ]; then
+            echo "### 直链（推荐，公开 CDN）" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            for f in output-ipa.z01 output-ipa.z02 output-ipa.zip; do
+              echo "- https://github.com/$REPO/releases/download/$RELEASE_TAG/$f" >> $GITHUB_STEP_SUMMARY
+            done
+            echo "" >> $GITHUB_STEP_SUMMARY
+          fi
           if [ -n "$GOFILE_PAGE" ]; then
-            echo "**直链下载页（推荐）**：[$GOFILE_PAGE]($GOFILE_PAGE)" >> $GITHUB_STEP_SUMMARY
+            echo "### gofile 单文件（欧洲线路）" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "- [$GOFILE_PAGE]($GOFILE_PAGE)" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
           fi
           echo "备份：页面底部 Artifacts 里的 \`injected-ipa\`（分卷 zip）" >> $GITHUB_STEP_SUMMARY
