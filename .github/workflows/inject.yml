@@ -17,6 +17,11 @@ on:
         required: false
         default: false
         type: boolean
+      use_gofile:
+        description: '是否额外传一份到 gofile（慢，默认不传）'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -88,7 +93,8 @@ jobs:
           print("条目总数:", len(z.namelist()))
           PY
 
-      - name: 上传到 gofile（直链）
+      - name: 上传到 gofile（可选）
+        if: ${{ inputs.use_gofile == true }}
         run: |
           set -e
           SRV=$(curl -s https://api.gofile.io/servers | python3 -c "import json,sys;print(json.load(sys.stdin)['data']['servers'][0]['name'])")
