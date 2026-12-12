@@ -242,9 +242,12 @@ def main():
                 placed = True
         else:
             # 原样复制（不读进内存，直接流式）
-            with zin.open(item) as fsrc, \
-                 zout.open(zipfile.ZipInfo(name, date_time=item.date_time), "w") as fdst:
-                fdst.compress_type = item.compress_type
+            zi3 = zipfile.ZipInfo(name, date_time=item.date_time)
+            zi3.compress_type = item.compress_type      # 必须在 open 之前设好
+            zi3.external_attr = item.external_attr
+            zi3.internal_attr = item.internal_attr
+            zi3.create_system = item.create_system
+            with zin.open(item) as fsrc, zout.open(zi3, "w") as fdst:
                 shutil.copyfileobj(fsrc, fdst, 1024 * 1024)
 
         if i % 2000 == 0:
